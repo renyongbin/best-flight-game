@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Courier — a flight game</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1622; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hidden { display: none !important; }
+
+  /* ---- HUD: translucent panels, amber on dark, readable at a glance ---- */
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #eef4f8; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+  .panel { background: rgba(8, 18, 30, .55); border: 1px solid rgba(255,255,255,.14); border-radius: 8px; padding: 8px 12px; }
+  .hud-tl { position: absolute; top: 14px; left: 14px; display: flex; gap: 14px; }
+  .hud-tl .cell { text-align: left; }
+  .hud-tl .num { font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .hud-tl .lbl { font-size: 11px; letter-spacing: .14em; color: #9fd0e8; }
+  .hud-tc { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #hud-compass { font-size: 15px; letter-spacing: .12em; color: #ffe1a1; background: rgba(8,18,30,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 8px; padding: 6px 14px; }
+  #hud-banner { margin-top: 8px; font-size: 15px; font-weight: 600; letter-spacing: .06em; }
+  .hud-tr { position: absolute; top: 14px; right: 14px; text-align: right; }
+  .hud-tr .score { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .hud-tr .lbl { font-size: 11px; letter-spacing: .14em; color: #9fd0e8; }
+  #hud-mission { font-size: 14px; font-weight: 600; margin-top: 2px; }
+  #hud-timer { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #hud-timer.urgent { color: #ff6b5e; }
+  #hud-rings { font-size: 13px; color: #ffe1a1; letter-spacing: .08em; }
+  .hud-bl { position: absolute; left: 14px; bottom: 14px; width: 210px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .bar-row .lbl { width: 64px; font-size: 11px; letter-spacing: .12em; color: #9fd0e8; }
+  .bar { flex: 1; height: 10px; background: rgba(255,255,255,.16); border-radius: 5px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 5px; }
+  #hud-throttle-fill { background: #4fc3f7; width: 0%; }
+  #hud-fuel-fill { background: #7dd87d; width: 100%; }
+  #hud-fuel-fill.low { background: #ff6b5e; }
+  #hud-damage-fill { background: #ffb020; width: 0%; }
+  .hud-br { position: absolute; right: 14px; bottom: 14px; text-align: center; }
+  #hud-horizon { width: 132px; height: 132px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(8,18,30,.55); }
+  .hud-br .lbl { font-size: 11px; letter-spacing: .14em; color: #9fd0e8; margin-top: 4px; }
+  #hud-toast { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-size: 24px; font-weight: 700; letter-spacing: .04em; color: #ffe1a1; text-align: center; }
+
+  /* ---- overlays: title, pause, end of sortie ---- */
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(6, 12, 20, .62); color: #eef4f8; z-index: 5; }
+  .card { width: min(620px, 92vw); background: rgba(10, 22, 36, .92); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 28px 32px; text-align: center; box-shadow: 0 18px 60px rgba(0,0,0,.5); }
+  .card h1 { margin: 0 0 4px; font-size: 46px; letter-spacing: .1em; color: #ffd27d; }
+  .card h2 { margin: 0 0 14px; font-size: 28px; letter-spacing: .06em; color: #ffd27d; }
+  .card .sub { color: #9fd0e8; margin: 0 0 18px; font-size: 15px; }
+  .card p { margin: 6px 0; font-size: 15px; line-height: 1.5; }
+  .card .missions { text-align: left; margin: 14px auto 6px; max-width: 480px; font-size: 15px; line-height: 1.7; }
+  .card .controls { text-align: left; margin: 12px auto 4px; max-width: 480px; font-size: 14px; line-height: 1.7; color: #c8d8e4; }
+  .card .prompt { margin-top: 20px; font-size: 17px; font-weight: 700; color: #7dd87d; }
+  .card .best { margin-top: 10px; font-size: 13px; color: #9fd0e8; }
+  .card button { margin-top: 18px; pointer-events: auto; font: inherit; font-size: 16px; font-weight: 700; color: #0a1624; background: #ffd27d; border: none; border-radius: 8px; padding: 10px 26px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Sky Courier: fly a small prop plane around an island, through rings and gates, and land on the runway"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud">
+  <div class="hud-tl">
+    <div class="cell panel"><div class="num" id="hud-speed">0</div><div class="lbl">KNOTS</div></div>
+    <div class="cell panel"><div class="num" id="hud-alt">0</div><div class="lbl">ALT FT</div></div>
+    <div class="cell panel"><div class="num" id="hud-vsi">+0</div><div class="lbl">V/S FT/MIN</div></div>
+  </div>
+  <div class="hud-tc">
+    <div id="hud-compass">N</div>
+    <div id="hud-banner"></div>
+  </div>
+  <div class="hud-tr">
+    <div class="panel">
+      <div class="lbl">SCORE</div>
+      <div class="score" id="hud-score">0</div>
+      <div id="hud-mission"></div>
+      <div id="hud-timer"></div>
+      <div id="hud-rings"></div>
+    </div>
+  </div>
+  <div class="hud-bl panel">
+    <div class="bar-row"><span class="lbl">THROTTLE</span><div class="bar"><div id="hud-throttle-fill"></div></div></div>
+    <div class="bar-row"><span class="lbl" id="hud-fuel-text">FUEL 100%</span><div class="bar"><div id="hud-fuel-fill"></div></div></div>
+    <div class="bar-row"><span class="lbl">DAMAGE</span><div class="bar"><div id="hud-damage-fill"></div></div></div>
+  </div>
+  <div class="hud-br">
+    <canvas id="hud-horizon" width="132" height="132"></canvas>
+    <div class="lbl">ATTITUDE</div>
+  </div>
+  <div id="hud-toast"></div>
+</div>
+
+<div id="overlay-title" class="overlay">
+  <div class="card">
+    <h1>SKY COURIER</h1>
+    <p class="sub">A three-sortie courier route over Heron Island — fly it, land it, bring it home.</p>
+    <div class="missions">
+      <div><b>1 · Ring Run</b> — six rings over the island, in order.</div>
+      <div><b>2 · Coastal Dash</b> — five gates down the east coast, 150 seconds on the clock.</div>
+      <div><b>3 · Home Runway</b> — land on runway 27: slow, level, on the centreline.</div>
+    </div>
+    <div class="controls">
+      <div><b>W / S</b> or <b>↑ / ↓</b> — pitch &nbsp;·&nbsp; <b>A / D</b> or <b>← / →</b> — bank and turn</div>
+      <div><b>Shift / Ctrl</b> — throttle up / down &nbsp;·&nbsp; <b>B</b> — airbrake</div>
+      <div>Drag with the mouse to steer &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart mission &nbsp;·&nbsp; <b>M</b> sound</div>
+      <div>Watch the fuel: a dry tank means gliding home. Below stall speed the wing gives up.</div>
+    </div>
+    <p class="prompt">Press Enter to fly</p>
+    <p class="best" id="title-best"></p>
+  </div>
+</div>
+
+<div id="overlay-paused" class="overlay hidden">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <p>The Courier holds its breath. The island waits.</p>
+    <p class="prompt">Press P to resume</p>
+  </div>
+</div>
+
+<div id="overlay-over" class="overlay hidden">
+  <div class="card">
+    <h2 id="over-title"></h2>
+    <div id="over-lines"></div>
+    <p class="prompt">Enter — retry this mission &nbsp;·&nbsp; R — restart the route</p>
+  </div>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
